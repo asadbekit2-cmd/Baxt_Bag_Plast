@@ -1,40 +1,23 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { ArrowLeft, Save, Calendar, DollarSign, TrendingUp, CreditCard } from 'lucide-react';
 import GiveAdvanceModal from '../components/GiveAdvanceModal';
-
-// Mock Data
-const WORKER_DATA = {
-    id: 1,
-    name: 'Azizbek T.',
-    status: 'active',
-    balance: 450000,
-    stats: {
-        todayEarnings: 45000,
-        monthEarnings: 850000,
-        advances: 100000,
-        netPayable: 750000,
-    },
-    products: [
-        { id: 1, name: 'Bag Type A', price: 500 },
-        { id: 2, name: 'Bag Type B', price: 750 },
-        { id: 3, name: 'Bag Type C', price: 1200 },
-    ],
-    history: [
-        { id: 101, date: '2023-10-25', product: 'Bag Type A', qty: 50, total: 25000 },
-        { id: 102, date: '2023-10-25', product: 'Bag Type B', qty: 20, total: 15000 },
-        { id: 103, date: '2023-10-24', product: 'Bag Type A', qty: 100, total: 50000 },
-    ],
-    advances: [
-        { id: 1, date: '2023-10-10', amount: 50000, comment: 'Lunch' },
-        { id: 2, date: '2023-10-20', amount: 50000, comment: 'Urgent' },
-    ]
-};
+import { workersAPI, productsAPI, productionAPI, advancesAPI } from '../services/api';
 
 const WorkerDetails = () => {
     const { id } = useParams();
     const [activeTab, setActiveTab] = useState('daily');
     const [isAdvanceModalOpen, setIsAdvanceModalOpen] = useState(false);
+
+    // State for data
+    const [worker, setWorker] = useState(null);
+    const [products, setProducts] = useState([]);
+    const [productionHistory, setProductionHistory] = useState([]);
+    const [advances, setAdvances] = useState([]);
+    const [salary, setSalary] = useState(null);
+    const [loading, setLoading] = useState(true);
+
+    // Form state
     const [formData, setFormData] = useState({
         productId: '',
         quantity: '',
@@ -42,14 +25,43 @@ const WorkerDetails = () => {
         comment: ''
     });
 
+    // Fetch all data on mount
+    useEffect(() => {
+        fetchAllData();
+    }, [id]);
+
+    const fetchAllData = async () => {
+        try {
+            setLoading(true);
+            const [workerData, productsData, productionData, advancesData, salaryData] = await Promise.all([
+                workersAPI.getById(id),
+                productsAPI.getAll(),
+                productionAPI.getAll({ worker_id: id }),
+                advancesAPI.getAll({ worker_id: id }),
+                advancesAPI.getWorkerSalary(id, {})
+            ]);
+
+            setWorker(workerData);
+            setProducts(productsData);
+            setProductionHistory(productionData);
+            setAdvances(advancesData);
+            setSalary(salaryData);
+        } catch (err) {
+            console.error('Error fetching worker data:', err);
+            alert('Failed to load worker data. Make sure the backend is running.');
+        } finally {
+            setLoading(false);
+        }
+    };
+
     // Handle product selection to auto-fill price
     const handleProductChange = (e) => {
         const prodId = parseInt(e.target.value);
-        const product = WORKER_DATA.products.find(p => p.id === prodId);
+        const product = products.find(p => p.id === prodId);
         setFormData({
             ...formData,
             productId: prodId,
-            price: product ? product.price : '',
+            price: product ? product.production_price : '',
         });
     };
 
@@ -59,10 +71,62 @@ const WorkerDetails = () => {
         return qty * price;
     };
 
-    const handleGiveAdvance = (advanceData) => {
-        console.log('Giving advance:', advanceData);
-        alert(`Advance recorded: ${advanceData.amount}`);
+    const handleSaveProduction = async (e) => {
+        e.preventDefault();
+
+        if (!formData.productId || !formData.quantity || !formData.price) {
+            alert('Please fill in all required fields');
+            return;
+        }
+
+        try {
+            await productionAPI.create({
+                worker_id: parseInt(id),
+                product_id: formData.productId,
+                quantity: parseInt(formData.quantity),
+                price_per_unit: parseFloat(formData.price),
+                date: new Date().toISOString().split('T')[0],
+                comment: formData.comment
+            });
+
+            // Reset form and refresh data
+            setFormData({ productId: '', quantity: '', price: '', comment: '' });
+            fetchAllData();
+            alert('Production entry saved successfully!');
+        } catch (err) {
+            alert('Failed to save production entry: ' + err.message);
+        }
     };
+
+    const handleGiveAdvance = async (advanceData) => {
+        try {
+            await advancesAPI.create({
+                worker_id: parseInt(id),
+                ...advanceData
+            });
+
+            fetchAllData();
+            alert(`Advance of ${advanceData.amount} UZS recorded successfully!`);
+        } catch (err) {
+            alert('Failed to record advance: ' + err.message);
+        }
+    };
+
+    if (loading) {
+        return (
+            <div className="flex items-center justify-center h-64">
+                <div className="text-gray-500">Loading worker details...</div>
+            </div>
+        );
+    }
+
+    if (!worker) {
+        return (
+            <div className="flex items-center justify-center h-64">
+                <div className="text-red-500">Worker not found</div>
+            </div>
+        );
+    }
 
     return (
         <div className="space-y-6">
@@ -70,7 +134,7 @@ const WorkerDetails = () => {
                 isOpen={isAdvanceModalOpen}
                 onClose={() => setIsAdvanceModalOpen(false)}
                 onSave={handleGiveAdvance}
-                maxAmount={WORKER_DATA.stats.netPayable}
+                maxAmount={salary?.net_payable || 0}
             />
 
             {/* Header */}
@@ -80,9 +144,10 @@ const WorkerDetails = () => {
                         <ArrowLeft className="w-6 h-6 text-gray-600" />
                     </Link>
                     <div>
-                        <h1 className="text-2xl font-bold text-gray-900">{WORKER_DATA.name}</h1>
-                        <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-800">
-                            {WORKER_DATA.status}
+                        <h1 className="text-2xl font-bold text-gray-900">{worker.full_name}</h1>
+                        <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${worker.status === 'active' ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-800'
+                            }`}>
+                            {worker.status}
                         </span>
                     </div>
                 </div>
@@ -104,8 +169,8 @@ const WorkerDetails = () => {
                 <div className="bg-white p-4 rounded-xl shadow-sm border border-gray-100">
                     <div className="flex items-center justify-between">
                         <div>
-                            <p className="text-sm text-gray-500">Today's Earnings</p>
-                            <p className="text-xl font-bold text-gray-900 mt-1">{WORKER_DATA.stats.todayEarnings.toLocaleString()}</p>
+                            <p className="text-sm text-gray-500">Total Earnings</p>
+                            <p className="text-xl font-bold text-gray-900 mt-1">{(salary?.total_earnings || 0).toLocaleString()}</p>
                         </div>
                         <div className="p-2 bg-blue-50 rounded-lg text-blue-600">
                             <TrendingUp className="w-5 h-5" />
@@ -115,8 +180,8 @@ const WorkerDetails = () => {
                 <div className="bg-white p-4 rounded-xl shadow-sm border border-gray-100">
                     <div className="flex items-center justify-between">
                         <div>
-                            <p className="text-sm text-gray-500">Month Earnings</p>
-                            <p className="text-xl font-bold text-gray-900 mt-1">{WORKER_DATA.stats.monthEarnings.toLocaleString()}</p>
+                            <p className="text-sm text-gray-500">Production Entries</p>
+                            <p className="text-xl font-bold text-gray-900 mt-1">{productionHistory.length}</p>
                         </div>
                         <div className="p-2 bg-green-50 rounded-lg text-green-600">
                             <Calendar className="w-5 h-5" />
@@ -127,7 +192,7 @@ const WorkerDetails = () => {
                     <div className="flex items-center justify-between">
                         <div>
                             <p className="text-sm text-gray-500">Advances Taken</p>
-                            <p className="text-xl font-bold text-red-600 mt-1">-{WORKER_DATA.stats.advances.toLocaleString()}</p>
+                            <p className="text-xl font-bold text-red-600 mt-1">-{(salary?.total_advances || 0).toLocaleString()}</p>
                         </div>
                         <div className="p-2 bg-red-50 rounded-lg text-red-600">
                             <CreditCard className="w-5 h-5" />
@@ -138,7 +203,7 @@ const WorkerDetails = () => {
                     <div className="flex items-center justify-between">
                         <div>
                             <p className="text-sm text-blue-600 font-medium">Net Payable</p>
-                            <p className="text-2xl font-bold text-blue-700 mt-1">{WORKER_DATA.stats.netPayable.toLocaleString()}</p>
+                            <p className="text-2xl font-bold text-blue-700 mt-1">{(salary?.net_payable || 0).toLocaleString()}</p>
                         </div>
                         <div className="p-2 bg-blue-600 rounded-lg text-white">
                             <DollarSign className="w-5 h-5" />
@@ -154,16 +219,17 @@ const WorkerDetails = () => {
                 <div className="lg:col-span-1">
                     <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-6 sticky top-6">
                         <h2 className="text-lg font-bold text-gray-900 mb-4">Add Production</h2>
-                        <form className="space-y-4" onSubmit={(e) => e.preventDefault()}>
+                        <form className="space-y-4" onSubmit={handleSaveProduction}>
                             <div>
                                 <label className="block text-sm font-medium text-gray-700 mb-1">Product</label>
                                 <select
                                     className="w-full border-gray-300 rounded-lg shadow-sm focus:ring-blue-500 focus:border-blue-500 border p-2"
                                     value={formData.productId}
                                     onChange={handleProductChange}
+                                    required
                                 >
                                     <option value="">Select a product...</option>
-                                    {WORKER_DATA.products.map(p => (
+                                    {products.map(p => (
                                         <option key={p.id} value={p.id}>{p.name}</option>
                                     ))}
                                 </select>
@@ -177,6 +243,7 @@ const WorkerDetails = () => {
                                         className="w-full border-gray-300 rounded-lg shadow-sm focus:ring-blue-500 focus:border-blue-500 border p-2"
                                         value={formData.quantity}
                                         onChange={(e) => setFormData({ ...formData, quantity: e.target.value })}
+                                        required
                                     />
                                 </div>
                                 <div>
@@ -186,6 +253,7 @@ const WorkerDetails = () => {
                                         className="w-full border-gray-300 rounded-lg shadow-sm focus:ring-blue-500 focus:border-blue-500 border p-2 bg-gray-50"
                                         value={formData.price}
                                         onChange={(e) => setFormData({ ...formData, price: e.target.value })}
+                                        required
                                     />
                                 </div>
                             </div>
@@ -205,7 +273,7 @@ const WorkerDetails = () => {
                                 ></textarea>
                             </div>
 
-                            <button className="w-full flex justify-center items-center px-4 py-2 border border-transparent rounded-lg shadow-sm text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500">
+                            <button type="submit" className="w-full flex justify-center items-center px-4 py-2 border border-transparent rounded-lg shadow-sm text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500">
                                 <Save className="w-4 h-4 mr-2" />
                                 Save Entry
                             </button>
@@ -221,26 +289,17 @@ const WorkerDetails = () => {
                                 <button
                                     onClick={() => setActiveTab('daily')}
                                     className={`flex-1 py-4 px-1 text-center border-b-2 font-medium text-sm ${activeTab === 'daily'
-                                        ? 'border-blue-500 text-blue-600'
-                                        : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'
+                                            ? 'border-blue-500 text-blue-600'
+                                            : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'
                                         }`}
                                 >
-                                    Daily Log
-                                </button>
-                                <button
-                                    onClick={() => setActiveTab('monthly')}
-                                    className={`flex-1 py-4 px-1 text-center border-b-2 font-medium text-sm ${activeTab === 'monthly'
-                                        ? 'border-blue-500 text-blue-600'
-                                        : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'
-                                        }`}
-                                >
-                                    Monthly Summary
+                                    Production Log
                                 </button>
                                 <button
                                     onClick={() => setActiveTab('advances')}
                                     className={`flex-1 py-4 px-1 text-center border-b-2 font-medium text-sm ${activeTab === 'advances'
-                                        ? 'border-blue-500 text-blue-600'
-                                        : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'
+                                            ? 'border-blue-500 text-blue-600'
+                                            : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'
                                         }`}
                                 >
                                     Advances
@@ -251,60 +310,62 @@ const WorkerDetails = () => {
                         <div className="p-4">
                             {activeTab === 'daily' && (
                                 <div className="space-y-4">
-                                    <h3 className="text-sm font-medium text-gray-500 uppercase tracking-wider mb-3">Recent Entries</h3>
-                                    <div className="overflow-hidden ring-1 ring-black ring-opacity-5 rounded-lg">
-                                        <table className="min-w-full divide-y divide-gray-300">
-                                            <thead className="bg-gray-50">
-                                                <tr>
-                                                    <th className="py-3.5 pl-4 pr-3 text-left text-sm font-semibold text-gray-900">Date</th>
-                                                    <th className="px-3 py-3.5 text-left text-sm font-semibold text-gray-900">Product</th>
-                                                    <th className="px-3 py-3.5 text-left text-sm font-semibold text-gray-900">Qty</th>
-                                                    <th className="px-3 py-3.5 text-right text-sm font-semibold text-gray-900">Total</th>
-                                                </tr>
-                                            </thead>
-                                            <tbody className="divide-y divide-gray-200 bg-white">
-                                                {WORKER_DATA.history.map((entry) => (
-                                                    <tr key={entry.id}>
-                                                        <td className="whitespace-nowrap py-4 pl-4 pr-3 text-sm font-medium text-gray-900">{entry.date}</td>
-                                                        <td className="whitespace-nowrap px-3 py-4 text-sm text-gray-500">{entry.product}</td>
-                                                        <td className="whitespace-nowrap px-3 py-4 text-sm text-gray-500">{entry.qty}</td>
-                                                        <td className="whitespace-nowrap px-3 py-4 text-sm text-gray-900 text-right font-medium">{entry.total.toLocaleString()}</td>
+                                    <h3 className="text-sm font-medium text-gray-500 uppercase tracking-wider mb-3">Production History</h3>
+                                    {productionHistory.length === 0 ? (
+                                        <div className="text-center py-8 text-gray-500">No production entries yet.</div>
+                                    ) : (
+                                        <div className="overflow-hidden ring-1 ring-black ring-opacity-5 rounded-lg">
+                                            <table className="min-w-full divide-y divide-gray-300">
+                                                <thead className="bg-gray-50">
+                                                    <tr>
+                                                        <th className="py-3.5 pl-4 pr-3 text-left text-sm font-semibold text-gray-900">Date</th>
+                                                        <th className="px-3 py-3.5 text-left text-sm font-semibold text-gray-900">Product</th>
+                                                        <th className="px-3 py-3.5 text-left text-sm font-semibold text-gray-900">Qty</th>
+                                                        <th className="px-3 py-3.5 text-right text-sm font-semibold text-gray-900">Total</th>
                                                     </tr>
-                                                ))}
-                                            </tbody>
-                                        </table>
-                                    </div>
-                                </div>
-                            )}
-
-                            {activeTab === 'monthly' && (
-                                <div className="text-center py-8 text-gray-500">
-                                    Monthly summary chart will be here.
+                                                </thead>
+                                                <tbody className="divide-y divide-gray-200 bg-white">
+                                                    {productionHistory.map((entry) => (
+                                                        <tr key={entry.id}>
+                                                            <td className="whitespace-nowrap py-4 pl-4 pr-3 text-sm font-medium text-gray-900">{entry.date}</td>
+                                                            <td className="whitespace-nowrap px-3 py-4 text-sm text-gray-500">{entry.product_name}</td>
+                                                            <td className="whitespace-nowrap px-3 py-4 text-sm text-gray-500">{entry.quantity}</td>
+                                                            <td className="whitespace-nowrap px-3 py-4 text-sm text-gray-900 text-right font-medium">{entry.total_income.toLocaleString()}</td>
+                                                        </tr>
+                                                    ))}
+                                                </tbody>
+                                            </table>
+                                        </div>
+                                    )}
                                 </div>
                             )}
 
                             {activeTab === 'advances' && (
                                 <div className="space-y-4">
-                                    <div className="overflow-hidden ring-1 ring-black ring-opacity-5 rounded-lg">
-                                        <table className="min-w-full divide-y divide-gray-300">
-                                            <thead className="bg-gray-50">
-                                                <tr>
-                                                    <th className="py-3.5 pl-4 pr-3 text-left text-sm font-semibold text-gray-900">Date</th>
-                                                    <th className="px-3 py-3.5 text-left text-sm font-semibold text-gray-900">Comment</th>
-                                                    <th className="px-3 py-3.5 text-right text-sm font-semibold text-gray-900">Amount</th>
-                                                </tr>
-                                            </thead>
-                                            <tbody className="divide-y divide-gray-200 bg-white">
-                                                {WORKER_DATA.advances.map((adv) => (
-                                                    <tr key={adv.id}>
-                                                        <td className="whitespace-nowrap py-4 pl-4 pr-3 text-sm font-medium text-gray-900">{adv.date}</td>
-                                                        <td className="whitespace-nowrap px-3 py-4 text-sm text-gray-500">{adv.comment}</td>
-                                                        <td className="whitespace-nowrap px-3 py-4 text-sm text-red-600 text-right font-medium">-{adv.amount.toLocaleString()}</td>
+                                    {advances.length === 0 ? (
+                                        <div className="text-center py-8 text-gray-500">No advances taken yet.</div>
+                                    ) : (
+                                        <div className="overflow-hidden ring-1 ring-black ring-opacity-5 rounded-lg">
+                                            <table className="min-w-full divide-y divide-gray-300">
+                                                <thead className="bg-gray-50">
+                                                    <tr>
+                                                        <th className="py-3.5 pl-4 pr-3 text-left text-sm font-semibold text-gray-900">Date</th>
+                                                        <th className="px-3 py-3.5 text-left text-sm font-semibold text-gray-900">Comment</th>
+                                                        <th className="px-3 py-3.5 text-right text-sm font-semibold text-gray-900">Amount</th>
                                                     </tr>
-                                                ))}
-                                            </tbody>
-                                        </table>
-                                    </div>
+                                                </thead>
+                                                <tbody className="divide-y divide-gray-200 bg-white">
+                                                    {advances.map((adv) => (
+                                                        <tr key={adv.id}>
+                                                            <td className="whitespace-nowrap py-4 pl-4 pr-3 text-sm font-medium text-gray-900">{adv.date}</td>
+                                                            <td className="whitespace-nowrap px-3 py-4 text-sm text-gray-500">{adv.comment}</td>
+                                                            <td className="whitespace-nowrap px-3 py-4 text-sm text-red-600 text-right font-medium">-{adv.amount.toLocaleString()}</td>
+                                                        </tr>
+                                                    ))}
+                                                </tbody>
+                                            </table>
+                                        </div>
+                                    )}
                                 </div>
                             )}
                         </div>

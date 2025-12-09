@@ -7,7 +7,7 @@ const AddWorkerModal = ({ isOpen, onClose, onSave }) => {
 
     const handleSubmit = (e) => {
         e.preventDefault();
-        onSave({ name, phone, status: 'active' });
+        onSave({ full_name: name, phone_number: phone, status: 'active' });
         setName('');
         setPhone('');
         onClose();
