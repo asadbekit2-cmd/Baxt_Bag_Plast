@@ -7,6 +7,7 @@ const workersRoutes = require('./routes/workers');
 const productsRoutes = require('./routes/products');
 const productionRoutes = require('./routes/production');
 const advancesRoutes = require('./routes/advances');
+const salesRoutes = require('./routes/sales');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -20,6 +21,7 @@ app.use('/api/workers', workersRoutes);
 app.use('/api/products', productsRoutes);
 app.use('/api/production', productionRoutes);
 app.use('/api/advances', advancesRoutes);
+app.use('/api/sales', salesRoutes);
 
 // Health check
 app.get('/api/health', (req, res) => {

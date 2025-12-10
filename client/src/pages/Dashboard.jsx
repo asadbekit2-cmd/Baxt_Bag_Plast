@@ -1,15 +1,18 @@
 import React, { useState, useEffect } from 'react';
-import { Link } from 'react-router-dom';
-import { Search, Plus, User, ChevronRight } from 'lucide-react';
+import { Link, useNavigate } from 'react-router-dom';
+import { Search, Plus, User, ChevronRight, Trash2 } from 'lucide-react';
 import AddWorkerModal from '../components/AddWorkerModal';
+import ConfirmDialog from '../components/ConfirmDialog';
 import { workersAPI } from '../services/api';
 
 const Dashboard = () => {
+    const navigate = useNavigate();
     const [searchTerm, setSearchTerm] = useState('');
     const [isAddModalOpen, setIsAddModalOpen] = useState(false);
     const [workers, setWorkers] = useState([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState(null);
+    const [deleteTarget, setDeleteTarget] = useState(null);
 
     // Fetch workers on mount
     useEffect(() => {
@@ -43,6 +46,17 @@ const Dashboard = () => {
         }
     };
 
+    const handleDeleteWorker = async () => {
+        if (!deleteTarget) return;
+        try {
+            await workersAPI.delete(deleteTarget.id);
+            fetchWorkers(); // Refresh the list
+            setDeleteTarget(null); // Close the confirmation dialog
+        } catch (err) {
+            alert('Failed to delete worker: ' + err.message);
+        }
+    };
+
     const totalWorkers = workers.length;
     const todayProduction = workers.reduce((sum, w) => sum + (w.today_prod || 0), 0);
     const totalPending = workers.reduce((sum, w) => sum + (w.balance || 0), 0);
@@ -52,8 +66,8 @@ const Dashboard = () => {
             {/* Header */}
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <div>
-                    <h1 className="text-2xl font-bold text-gray-900">Workers</h1>
-                    <p className="text-gray-500">Manage your production team</p>
+                    <h1 className="text-2xl font-bold text-gray-900 dark:text-gray-100">Workers</h1>
+                    <p className="text-gray-500 dark:text-gray-400">Manage your production team</p>
                 </div>
                 <button
                     onClick={() => setIsAddModalOpen(true)}
@@ -70,13 +84,26 @@ const Dashboard = () => {
                 onSave={handleAddWorker}
             />
 
+            <ConfirmDialog
+                isOpen={!!deleteTarget}
+                onClose={() => setDeleteTarget(null)}
+                onConfirm={() => {
+                    handleDeleteWorker();
+                    setDeleteTarget(null);
+                }}
+                title="Delete Worker"
+                message={`Are you sure you want to delete ${deleteTarget?.full_name}? This will also delete all their production entries and advances.`}
+                confirmText="Delete"
+                danger={true}
+            />
+
             {/* Stats Cards */}
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100">
-                    <p className="text-sm font-medium text-gray-500">Total Workers</p>
-                    <p className="text-3xl font-bold text-gray-900 mt-2">{totalWorkers}</p>
+                <div className="bg-white dark:bg-gray-800 p-6 rounded-xl shadow-sm border border-gray-100 dark:border-gray-700">
+                    <p className="text-sm font-medium text-gray-500 dark:text-gray-400">Total Workers</p>
+                    <p className="text-3xl font-bold text-gray-900 dark:text-gray-100 mt-2">{totalWorkers}</p>
                 </div>
-                <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100">
+                <div className="bg-white dark:bg-gray-800 p-6 rounded-xl shadow-sm border border-gray-100 dark:border-gray-700">
                     <p className="text-sm font-medium text-gray-500">Production Today</p>
                     <p className="text-3xl font-bold text-green-600 mt-2">
                         {todayProduction} <span className="text-sm text-gray-400 font-normal">units</span>
@@ -124,7 +151,7 @@ const Dashboard = () => {
                                     <th className="px-6 py-3 font-medium">Name</th>
                                     <th className="px-6 py-3 font-medium">Status</th>
                                     <th className="px-6 py-3 font-medium">Balance</th>
-                                    <th className="px-6 py-3 font-medium text-right">Action</th>
+                                    <th className="px-6 py-3 font-medium text-right">Actions</th>
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-gray-100">
@@ -139,8 +166,8 @@ const Dashboard = () => {
                                             </div>
                                         </td>
                                         <td className="px-6 py-4">
-                                            <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${worker.status === 'active' ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-800'
-                                                }`}>
+                                            <span className={`inline - flex items - center px - 2.5 py - 0.5 rounded - full text - xs font - medium ${worker.status === 'active' ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-800'
+                                                } `}>
                                                 {worker.status}
                                             </span>
                                         </td>
@@ -148,9 +175,21 @@ const Dashboard = () => {
                                             {(worker.balance || 0).toLocaleString()} UZS
                                         </td>
                                         <td className="px-6 py-4 text-right">
-                                            <Link to={`/worker/${worker.id}`} className="text-blue-600 hover:text-blue-800 font-medium inline-flex items-center">
-                                                View <ChevronRight className="w-4 h-4 ml-1" />
-                                            </Link>
+                                            <div className="flex items-center justify-end gap-2">
+                                                <Link to={`/worker/${worker.id}`} className="text-blue-600 hover:text-blue-800 font-medium inline-flex items-center">
+                                                    View <ChevronRight className="w-4 h-4 ml-1" />
+                                                </Link>
+                                                <button
+                                                    onClick={(e) => {
+                                                        e.stopPropagation();
+                                                        setDeleteTarget(worker);
+                                                    }}
+                                                    className="p-2 text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+                                                    title="Delete"
+                                                >
+                                                    <Trash2 className="w-4 h-4" />
+                                                </button>
+                                            </div>
                                         </td>
                                     </tr>
                                 ))}

@@ -1,13 +1,19 @@
 import React, { useState, useEffect } from 'react';
-import { useParams, Link } from 'react-router-dom';
-import { ArrowLeft, Save, Calendar, DollarSign, TrendingUp, CreditCard } from 'lucide-react';
+import { useParams, Link, useNavigate } from 'react-router-dom';
+import { ArrowLeft, Save, Calendar, DollarSign, TrendingUp, CreditCard, Edit2, Trash2 } from 'lucide-react';
 import GiveAdvanceModal from '../components/GiveAdvanceModal';
+import EditWorkerModal from '../components/EditWorkerModal';
+import ConfirmDialog from '../components/ConfirmDialog';
 import { workersAPI, productsAPI, productionAPI, advancesAPI } from '../services/api';
 
 const WorkerDetails = () => {
     const { id } = useParams();
+    const navigate = useNavigate();
     const [activeTab, setActiveTab] = useState('daily');
     const [isAdvanceModalOpen, setIsAdvanceModalOpen] = useState(false);
+    const [isEditWorkerModalOpen, setIsEditWorkerModalOpen] = useState(false);
+    const [isDeleteWorkerDialogOpen, setIsDeleteWorkerDialogOpen] = useState(false);
+    const [deleteTarget, setDeleteTarget] = useState(null);
 
     // State for data
     const [worker, setWorker] = useState(null);
@@ -112,6 +118,42 @@ const WorkerDetails = () => {
         }
     };
 
+    const handleEditWorker = async (updatedWorker) => {
+        try {
+            await workersAPI.update(id, updatedWorker);
+            fetchAllData();
+        } catch (err) {
+            alert('Failed to update worker: ' + err.message);
+        }
+    };
+
+    const handleDeleteWorker = async () => {
+        try {
+            await workersAPI.delete(id);
+            navigate('/');
+        } catch (err) {
+            alert('Failed to delete worker: ' + err.message);
+        }
+    };
+
+    const handleDeleteProduction = async (entryId) => {
+        try {
+            await productionAPI.delete(entryId);
+            fetchAllData();
+        } catch (err) {
+            alert('Failed to delete production entry: ' + err.message);
+        }
+    };
+
+    const handleDeleteAdvance = async (advanceId) => {
+        try {
+            await advancesAPI.delete(advanceId);
+            fetchAllData();
+        } catch (err) {
+            alert('Failed to delete advance: ' + err.message);
+        }
+    };
+
     if (loading) {
         return (
             <div className="flex items-center justify-center h-64">
@@ -137,6 +179,49 @@ const WorkerDetails = () => {
                 maxAmount={salary?.net_payable || 0}
             />
 
+            <EditWorkerModal
+                isOpen={isEditWorkerModalOpen}
+                onClose={() => setIsEditWorkerModalOpen(false)}
+                onSave={handleEditWorker}
+                worker={worker}
+            />
+
+            <ConfirmDialog
+                isOpen={isDeleteWorkerDialogOpen}
+                onClose={() => setIsDeleteWorkerDialogOpen(false)}
+                onConfirm={handleDeleteWorker}
+                title="Delete Worker"
+                message={`Are you sure you want to delete ${worker?.full_name}? This will also delete all their production entries and advances.`}
+                confirmText="Delete"
+                danger={true}
+            />
+
+            <ConfirmDialog
+                isOpen={deleteTarget?.type === 'production'}
+                onClose={() => setDeleteTarget(null)}
+                onConfirm={() => {
+                    if (deleteTarget) handleDeleteProduction(deleteTarget.id);
+                    setDeleteTarget(null);
+                }}
+                title="Delete Production Entry"
+                message="Are you sure you want to delete this production entry?"
+                confirmText="Delete"
+                danger={true}
+            />
+
+            <ConfirmDialog
+                isOpen={deleteTarget?.type === 'advance'}
+                onClose={() => setDeleteTarget(null)}
+                onConfirm={() => {
+                    if (deleteTarget) handleDeleteAdvance(deleteTarget.id);
+                    setDeleteTarget(null);
+                }}
+                title="Delete Advance"
+                message="Are you sure you want to delete this advance payment?"
+                confirmText="Delete"
+                danger={true}
+            />
+
             {/* Header */}
             <div className="flex items-center justify-between">
                 <div className="flex items-center gap-4">
@@ -152,7 +237,10 @@ const WorkerDetails = () => {
                     </div>
                 </div>
                 <div className="flex gap-3">
-                    <button className="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50">
+                    <button
+                        onClick={() => setIsEditWorkerModalOpen(true)}
+                        className="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50"
+                    >
                         Edit Profile
                     </button>
                     <button
@@ -289,8 +377,8 @@ const WorkerDetails = () => {
                                 <button
                                     onClick={() => setActiveTab('daily')}
                                     className={`flex-1 py-4 px-1 text-center border-b-2 font-medium text-sm ${activeTab === 'daily'
-                                            ? 'border-blue-500 text-blue-600'
-                                            : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'
+                                        ? 'border-blue-500 text-blue-600'
+                                        : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'
                                         }`}
                                 >
                                     Production Log
@@ -298,8 +386,8 @@ const WorkerDetails = () => {
                                 <button
                                     onClick={() => setActiveTab('advances')}
                                     className={`flex-1 py-4 px-1 text-center border-b-2 font-medium text-sm ${activeTab === 'advances'
-                                            ? 'border-blue-500 text-blue-600'
-                                            : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'
+                                        ? 'border-blue-500 text-blue-600'
+                                        : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'
                                         }`}
                                 >
                                     Advances
@@ -322,6 +410,7 @@ const WorkerDetails = () => {
                                                         <th className="px-3 py-3.5 text-left text-sm font-semibold text-gray-900">Product</th>
                                                         <th className="px-3 py-3.5 text-left text-sm font-semibold text-gray-900">Qty</th>
                                                         <th className="px-3 py-3.5 text-right text-sm font-semibold text-gray-900">Total</th>
+                                                        <th className="px-3 py-3.5 text-right text-sm font-semibold text-gray-900">Action</th>
                                                     </tr>
                                                 </thead>
                                                 <tbody className="divide-y divide-gray-200 bg-white">
@@ -331,6 +420,15 @@ const WorkerDetails = () => {
                                                             <td className="whitespace-nowrap px-3 py-4 text-sm text-gray-500">{entry.product_name}</td>
                                                             <td className="whitespace-nowrap px-3 py-4 text-sm text-gray-500">{entry.quantity}</td>
                                                             <td className="whitespace-nowrap px-3 py-4 text-sm text-gray-900 text-right font-medium">{entry.total_income.toLocaleString()}</td>
+                                                            <td className="whitespace-nowrap px-3 py-4 text-sm text-right">
+                                                                <button
+                                                                    onClick={() => setDeleteTarget({ type: 'production', id: entry.id })}
+                                                                    className="text-red-600 hover:text-red-800"
+                                                                    title="Delete"
+                                                                >
+                                                                    <Trash2 className="w-4 h-4" />
+                                                                </button>
+                                                            </td>
                                                         </tr>
                                                     ))}
                                                 </tbody>
@@ -352,6 +450,7 @@ const WorkerDetails = () => {
                                                         <th className="py-3.5 pl-4 pr-3 text-left text-sm font-semibold text-gray-900">Date</th>
                                                         <th className="px-3 py-3.5 text-left text-sm font-semibold text-gray-900">Comment</th>
                                                         <th className="px-3 py-3.5 text-right text-sm font-semibold text-gray-900">Amount</th>
+                                                        <th className="px-3 py-3.5 text-right text-sm font-semibold text-gray-900">Action</th>
                                                     </tr>
                                                 </thead>
                                                 <tbody className="divide-y divide-gray-200 bg-white">
@@ -360,6 +459,15 @@ const WorkerDetails = () => {
                                                             <td className="whitespace-nowrap py-4 pl-4 pr-3 text-sm font-medium text-gray-900">{adv.date}</td>
                                                             <td className="whitespace-nowrap px-3 py-4 text-sm text-gray-500">{adv.comment}</td>
                                                             <td className="whitespace-nowrap px-3 py-4 text-sm text-red-600 text-right font-medium">-{adv.amount.toLocaleString()}</td>
+                                                            <td className="whitespace-nowrap px-3 py-4 text-sm text-right">
+                                                                <button
+                                                                    onClick={() => setDeleteTarget({ type: 'advance', id: adv.id })}
+                                                                    className="text-red-600 hover:text-red-800"
+                                                                    title="Delete"
+                                                                >
+                                                                    <Trash2 className="w-4 h-4" />
+                                                                </button>
+                                                            </td>
                                                         </tr>
                                                     ))}
                                                 </tbody>

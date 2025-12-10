@@ -75,3 +75,15 @@ export const advancesAPI = {
         return apiCall(`/advances/worker/${workerId}/salary${query ? `?${query}` : ''}`);
     },
 };
+
+// Sales API
+export const salesAPI = {
+    getAll: (params) => {
+        const query = new URLSearchParams(params).toString();
+        return apiCall(`/sales${query ? `?${query}` : ''}`);
+    },
+    getById: (id) => apiCall(`/sales/${id}`),
+    create: (data) => apiCall('/sales', { method: 'POST', body: JSON.stringify(data) }),
+    update: (id, data) => apiCall(`/sales/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+    delete: (id) => apiCall(`/sales/${id}`, { method: 'DELETE' }),
+};
